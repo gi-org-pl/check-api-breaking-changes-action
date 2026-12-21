@@ -1,0 +1,176 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unchanged:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document with itself, under the title of the pull request
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/base.json
+
+  added-field:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document with one that adds a field
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/added-field.json
+          title: 'feat: Add a field'
+
+  breaking:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document with one that removes a path
+        id: check
+        continue-on-error: true
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/removed-path.json
+          title: 'feat: Remove a path'
+      - name: Check that the breaking change failed
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: test "$OUTCOME" = failure
+
+  breaking-title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document with one that removes a path, under a title with a "!"
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/removed-path.json
+          title: 'feat!: Remove a path'
+
+  cookie-prefix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document whose cookie has the __Host- prefix with one without it
+        uses: ./
+        with:
+          base: test/host-cookie.json
+          revision: test/base.json
+          title: 'fix: Change nothing'
+      - name: Compare a document with one that renames the cookie
+        id: check
+        continue-on-error: true
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/renamed-cookie.json
+          title: 'fix: Rename the cookie'
+      - name: Check that the renamed cookie failed
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: test "$OUTCOME" = failure
+
+  severity-levels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare a document with one that removes an optional response field
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/removed-optional-field.json
+          title: 'fix: Remove a field'
+      - name: Compare them again with that change raised to an error
+        id: check
+        continue-on-error: true
+        uses: ./
+        with:
+          base: test/base.json
+          revision: test/removed-optional-field.json
+          title: 'fix: Remove a field'
+          severity-levels: test/severity-levels.txt
+      - name: Check that the raised change failed
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: test "$OUTCOME" = failure
+
+  url:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Serve the test documents
+        working-directory: test
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 > /dev/null 2>&1 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8000/base.json
+      - name: Compare a document from a URL with a file
+        uses: ./
+        with:
+          base: http://127.0.0.1:8000/base.json
+          revision: test/base.json
+          title: 'fix: Change nothing'
+      - name: Compare a missing document
+        id: missing
+        continue-on-error: true
+        uses: ./
+        with:
+          base: http://127.0.0.1:8000/missing.json
+          revision: test/base.json
+          title: 'fix: Change nothing'
+      - name: Compare a page that is not JSON
+        id: html
+        continue-on-error: true
+        uses: ./
+        with:
+          base: http://127.0.0.1:8000/
+          revision: test/base.json
+          title: 'fix: Change nothing'
+      - name: Check that both failed
+        env:
+          MISSING: ${{ steps.missing.outcome }}
+          HTML: ${{ steps.html.outcome }}
+        run: |
+          test "$MISSING" = failure
+          test "$HTML" = failure
