@@ -1,0 +1,31 @@
+name: Check API breaking changes
+description: Compares two OpenAPI documents with oasdiff and fails on a breaking change, unless the pull request title marks one with `!`
+author: gi-org-pl
+
+inputs:
+  base:
+    description: 'OpenAPI document to compare with, such as the one production serves: a JSON file in the workspace or a URL'
+    required: true
+  revision:
+    description: 'OpenAPI document of the change: a JSON file in the workspace or a URL'
+    required: true
+  title:
+    description: 'Pull request title. A `!` before the colon, as in `feat!: Drop the v1 endpoints`, lets breaking changes pass'
+    required: false
+    default: ${{ github.event.pull_request.title }}
+  severity-levels:
+    description: oasdiff file in the workspace that changes the severity of some changes; empty for the defaults of oasdiff
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check the API for breaking changes
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        REVISION: ${{ inputs.revision }}
+        TITLE: ${{ inputs.title }}
+        SEVERITY_LEVELS: ${{ inputs.severity-levels }}
+      run: ${{ github.action_path }}/check-api-breaking-changes.sh
